@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>UbicaNegocio</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:16px;font-family:"Noto Sans","Segoe UI",system-ui,sans-serif;color:#111827;background:#fff}
+.app{max-width:1015px;margin:auto;border:3px solid #1e293b;border-radius:12px;overflow:hidden}
+header{background:#111729;color:#fff;font-weight:700;display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;padding:10px 20px}
+.body{display:grid;grid-template-columns:380px 1fr}
+aside{padding:14px 12px;display:flex;flex-direction:column;gap:12px}
+label{font-weight:700;font-size:14px;color:#475569;display:block}
+select{width:100%;margin-top:6px;padding:8px 12px;font-size:15px;border:2px solid #e2e8f0;border-radius:8px;background:#fff}
+.box{border:2px solid #cbd5e1;background:#f1f5f9;border-radius:8px;padding:10px;font-size:15px;line-height:1.45}
+.box h3{margin:0 0 4px;font-size:15px;color:#0284c7}
+.sim{background:#e0f2fe;border-color:#a9d3f5}
+button.pdf{margin-top:auto;background:#0284c7;color:#fff;border:0;border-radius:8px;padding:11px;font-family:inherit;font-weight:700;font-size:15px;cursor:pointer}
+main{background:#e0f2fe;padding:13px}
+.tabs{display:flex;gap:8px;margin-bottom:10px}
+.tabs button{border:1px solid #0284c7;background:#fff;color:#0284c7;border-radius:6px;padding:6px 14px;cursor:pointer;font-weight:700}
+.tabs button.on{background:#0284c7;color:#fff}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.cell{height:208px;border:2px solid;border-radius:8px;padding:9px 10px;display:flex;flex-direction:column;justify-content:space-between;font-family:inherit;font-weight:700;font-size:14px;text-align:left;cursor:pointer;position:relative}
+.v{background:#96e0bd;border-color:#22a95c;color:#065f46}
+.a{background:#e4d99b;border-color:#c99722;color:#78420f}
+.r{background:#e6abb3;border-color:#dc3c45;color:#8b1c1c}
+.g{background:#e5e7eb;border-color:#9ca3af;color:#374151}
+.sel{outline:3px solid #111729}
+.num{position:absolute;right:10px;top:9px;width:22px;height:22px;border-radius:50%;background:#111729;color:#fff;display:grid;place-items:center;font-size:12px}
+#map{height:644px;border-radius:8px;display:none;overflow:hidden}
+#map iframe{width:100%;height:calc(100% - 44px);border:0}
+.ver{display:flex;gap:6px;height:44px;align-items:center;flex-wrap:wrap}.ver button{cursor:pointer}
+.estado{font-size:13px;margin-top:8px;color:#334155}
+.nota{max-width:1015px;margin:10px auto;font-size:13px;color:#64748b}
+@media(max-width:800px){.body{grid-template-columns:1fr}.cell{height:110px;font-size:12px}#map{height:430px}}
+</style>
+</head>
+<body>
+<div class="app">
+<header><span>📍 UbicaNegocio — Asistente de Ubicación Comercial</span><span>Mérida, Yucatán (Piloto Caucel)</span></header>
+<div class="body">
+<aside>
+ <label>1. SELECCIONA EL GIRO COMERCIAL
+  <select id="giro"><option value="papeleria">✏️ Papelería / Útiles</option><option value="farmacia">💊 Farmacia</option><option value="abarrotes">🛒 Abarrotes</option><option value="cafeteria">☕ Cafetería</option></select></label>
+ <label>2. FILTRO POR ZONA<select id="zona"></select></label>
+ <div class="box"><h3>Detalle de Zona Seleccionada</h3><div id="det"></div></div>
+ <div class="box sim"><h3>Simbología del Semáforo</h3>🟢 Verde: Alta demanda / Poca competencia<br>🟡 Amarillo: Demanda / Competencia media<br>🔴 Rojo: Zona saturada de negocios</div>
+ <div class="box"><h3>Puntos del mapa</h3><span style="color:#7c3aed">●</span> Competencia<br><span style="color:#2563eb">●</span> Posibles aliados<br><span style="color:#475569">●</span> Otros negocios</div>
+ <button class="pdf" id="pdf">📄 Generar y Descargar Reporte PDF</button>
+</aside>
+<main>
+ <div class="tabs"><button id="tg" class="on">Cuadrícula</button><button id="tm">Mapa</button></div>
+ <div class="grid" id="grid"></div>
+ <div class="estado"><b>Semáforo con datos de demostración, no reales.</b></div>
+ <div id="map"></div>
+ <div class="estado" id="estado">Cargando negocios…</div>
+</main>
+</div>
+</div>
+<p class="nota">Prototipo: habitantes, competencia del semáforo y ubicación de las zonas son datos de demostración, no límites ni cifras oficiales. Los puntos del mapa vienen de OpenStreetMap (pueden faltar negocios) y no del DENUE.</p>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script>
+// [nombre, habitantes, competidores, color] — DATOS DE DEMOSTRACIÓN (papelería)
+const Z=[["Caucel II",14250,2,"v"],["La Herradura",9800,4,"a"],["Caucel Centro",8400,9,"r"],
+["Viva Caucel",11100,2,"v"],["Almendros I",7200,8,"r"],["Almendros II",8900,4,"a"],
+["Los Balcones",7600,3,"a"],["Gran Herradura",12600,2,"v"],["Sol Caucel",6900,7,"r"]];
+const EST={v:"Alta Oportunidad",a:"Moderado",r:"Saturado",g:"Sin datos de demo"};
+const HEX={v:"#22a95c",a:"#c99722",r:"#dc3c45",g:"#9ca3af"};
+// competencia y aliados según el giro (etiquetas de OpenStreetMap)
+const G={
+ papeleria:{c:["stationery","copyshop"],al:["school","kindergarten","college","university","library"]},
+ farmacia:{c:["pharmacy","chemist"],al:["clinic","doctors","hospital","dentist"]},
+ abarrotes:{c:["convenience","supermarket"],al:["bakery","greengrocer","butcher"]},
+ cafeteria:{c:["cafe"],al:["university","college","library","office"]}};
+const $=id=>document.getElementById(id);
+const centro=[20.995,-89.705];
+let sel=0,mapa,capas=[],globo,cargando=false,busqueda="comp",negocios=[];
+// Competidores de DEMOSTRACIÓN por giro (mismo orden que Z)
+const DEMO={papeleria:Z.map(z=>z[2]),farmacia:[5,2,8,4,2,7,1,6,3],abarrotes:[7,3,12,2,9,5,4,8,1],cafeteria:[2,6,4,8,1,3,9,2,5]};
+const comp=i=>DEMO[$("giro").value][i];
+const color=i=>comp(i)<=2?"v":comp(i)<=5?"a":"r";
+const indice=i=>Math.round(Z[i][1]/(comp(i)+1));
+const mejores=()=>Z.map((z,i)=>i).filter(i=>color(i)==="v").sort((a,b)=>indice(b)-indice(a)).slice(0,3);
+const limites=i=>{const f=Math.floor(i/3),c=i%3,n=21.016-f*0.014,o=-89.7275+c*0.015;return [[n-0.0135,o],[n,o+0.0145]]};
+
+$("zona").innerHTML='<option value="">Ciudad Caucel y Alrededores</option>'+Z.map((z,i)=>`<option value="${i}">${z[0]}</option>`).join("");
+
+function pintar(){
+ $("grid").innerHTML="";
+ const filtro=$("zona").value;
+ Z.forEach((z,i)=>{
+  const b=document.createElement("button"),k=color(i),n=mejores().indexOf(i);
+  b.className=`cell ${k}${i===sel?" sel":""}`;
+  b.style.opacity=filtro!==""&&+filtro!==i?.35:1;
+  b.innerHTML=`<span>${z[0]}</span><span>${EST[k]}</span>${n>=0?`<span class="num">${n+1}</span>`:""}`;
+  b.onclick=()=>{sel=i;pintar()};
+  $("grid").appendChild(b);
+ });
+ const z=Z[sel];
+ $("det").innerHTML=`<b>Colonia:</b> ${z[0]}<br><b>Habitantes:</b> ${z[1].toLocaleString("es-MX")} personas<br>`+
+  `<b>Competencia (demo):</b> ${comp(sel)} locales<br><b>Índice Oportunidad:</b> <b style="color:${HEX[color(sel)]}">${indice(sel).toLocaleString("es-MX")} pts</b>`;
+ dibujarMapa();
+}
+
+function tipo(t){
+ const v=[t.shop,t.amenity,t.office?"office":null],g=G[$("giro").value];
+ if(v.some(x=>g.c.includes(x)))return ["Competencia","#7c3aed"];
+ if(v.some(x=>g.al.includes(x)))return ["Posible aliado","#2563eb"];
+ return t.shop||["cafe","pharmacy","clinic","doctors","dentist"].includes(t.amenity)?["Otro negocio","#475569"]:null;
+}
+
+function dibujarMapa(){
+ if(!mapa)return;
+ capas.forEach(c=>c.remove());capas=[];
+ negocios.forEach(n=>{
+  const k=tipo(n.tags);if(!k)return;
+  const p=document.createElement("div");p.textContent=`${n.tags.name||"Sin nombre"} — ${k[0]}`;
+  capas.push(L.circleMarker([n.lat,n.lon],{radius:6,color:"#fff",weight:1,fillColor:k[1],fillOpacity:1}).bindPopup(p).addTo(mapa));
+ });
+}
+
+function ver(m){
+ $("grid").style.display=m?"none":"grid";$("map").style.display=m?"block":"none";
+ $("tm").className=m?"on":"";$("tg").className=m?"":"on";
+ if(!m)return;
+ if(!window.L){$("estado").textContent="No se pudo cargar el mapa. Revisa tu internet.";return}
+ if(!mapa){
+  mapa=L.map("map").setView(centro,14);
+  L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",{attribution:"Mapa © Esri · Negocios © OpenStreetMap"}).addTo(mapa);
+ }
+ mapa.invalidateSize();dibujarMapa();
+}
+
+// Datos de OpenStreetMap (licencia ODbL), consulta del 30/11/2026
+function cargar(){
+ negocios=[{"lat":20.9722461,"lon":-89.7291464,"tags":{"amenity":"school"}},{"lat":20.9949372,"lon":-89.6987802,"tags":{"name":"Bodega Aurrera","shop":"supermarket"}},{"lat":20.9850176,"lon":-89.6920981,"tags":{"name":"Oxxo","shop":"convenience"}},{"lat":21.0076952,"lon":-89.6931452,"tags":{"name":"Taller Mecánico \"Ricardo's\"","shop":"car_repair"}},{"lat":21.0078406,"lon":-89.6934751,"tags":{"name":"Taller Mecánico \"Tigre\"","shop":"car_repair"}},{"lat":21.0042333,"lon":-89.6881833,"tags":{"name":"Surpesa Canek","shop":"hardware"}},{"lat":20.9932296,"lon":-89.6828942,"tags":{"name":"Oxxo","shop":"convenience"}},{"lat":21.003899,"lon":-89.6872183,"tags":{"name":"Oxxo","shop":"convenience"}},{"lat":20.9831344,"lon":-89.7045948,"tags":{"name":"Oxxo","shop":"convenience"}},{"lat":20.9891997,"lon":-89.7012416,"tags":{"name":"lavamer lavanderia","shop":"laundry"}},{"lat":20.9984091,"lon":-89.6898233,"tags":{"name":"FERROTLAPALERIA DR","shop":"hardware"}},{"lat":20.9723371,"lon":-89.6763624,"tags":{"name":"Camila","shop":"beverages"}},{"lat":21.003562,"lon":-89.7227339,"tags":{"name":"Asociación Hogar de Ángeles IAP","office":"association"}},{"lat":20.9989203,"lon":-89.7063653,"tags":{"amenity":"clinic","name":"Alma"}},{"lat":21.0033642,"lon":-89.7253068,"tags":{"name":"Oxxo","shop":"convenience"}},{"lat":20.9951758,"lon":-89.6983161,"tags":{"name":"Fundación Dondé","shop":"pawnbroker"}},{"lat":20.9952336,"lon":-89.6985843,"tags":{"name":"Bomssa","shop":"appliance"}},{"lat":20.9952516,"lon":-89.6986805,"tags":{"name":"Tere Cazola","shop":"bakery"}},{"lat":20.9884507,"lon":-89.7192358,"tags":{"name":"Wendy Nayeli","shop":"beauty"}},{"lat":20.9915818,"lon":-89.7065222,"tags":{"amenity":"cafe"}},{"lat":21.0050543,"lon":-89.6895444,"tags":{"name":"Chedraui","shop":"supermarket"}},{"lat":21.0211825,"lon":-89.7179899,"tags":{"amenity":"school","name":"Colegio De Bachilleres del Estado de Yucatán Plantel Caucel"}},{"lat":20.9596642,"lon":-89.6779533,"tags":{"name":"Bodega Aurrera","shop":"supermarket"}},{"lat":20.9997152,"lon":-89.7158052,"tags":{"amenity":"school","name":"Preparatoria estatal no.10"}},{"lat":21.0056652,"lon":-89.7090003,"tags":{"amenity":"school"}},{"lat":21.0051148,"lon":-89.7090663,"tags":{"name":"Plaza Chaká","shop":"mall"}},{"lat":21.0049588,"lon":-89.7009092,"tags":{"amenity":"school","name":"Instituto México"}},{"lat":21.0040617,"lon":-89.7003968,"tags":{"name":"Plaza Jade","shop":"mall"}},{"lat":20.9976911,"lon":-89.6984157,"tags":{"amenity":"hospital","name":"UMF 20"}},{"lat":21.0230512,"lon":-89.6846186,"tags":{"name":"Dunosusa","shop":"supermarket"}},{"lat":20.9941326,"lon":-89.6945,"tags":{"amenity":"school"}},{"lat":20.994926,"lon":-89.6898145,"tags":{"amenity":"pharmacy","name":"Farmacias Yza"}},{"lat":20.9965393,"lon":-89.7037619,"tags":{"name":"Oxxo Limones","shop":"convenience"}},{"lat":20.9984501,"lon":-89.7102005,"tags":{"name":"Oxxo Cámara de Comercio","shop":"convenience"}},{"lat":21.0065686,"lon":-89.6924432,"tags":{"name":"Oxxo","shop":"convenience"}},{"lat":20.9943032,"lon":-89.6900396,"tags":{"name":"Oxxo","shop":"convenience"}},{"lat":21.0044952,"lon":-89.7027852,"tags":{"name":"Oxxo","shop":"convenience"}},{"lat":21.0043996,"lon":-89.7029412,"tags":{"name":"Dunosusa","shop":"supermarket"}},{"lat":21.0025364,"lon":-89.709458,"tags":{"name":"Dunosusa","shop":"supermarket"}},{"lat":21.0157326,"lon":-89.7039387,"tags":{"name":"Dunosusa","shop":"supermarket"}},{"lat":20.9865103,"lon":-89.7027442,"tags":{"name":"Oxxo","shop":"convenience"}},{"lat":21.0129917,"lon":-89.6891295,"tags":{"name":"Oxxo","shop":"convenience"}},{"lat":21.0204507,"lon":-89.6900467,"tags":{"name":"Oxxo","shop":"convenience"}},{"lat":21.0249745,"lon":-89.6875418,"tags":{"name":"Oxxo Pistacho","shop":"general"}},{"lat":21.0247113,"lon":-89.6883799,"tags":{"amenity":"pharmacy","name":"Farmacia Yza"}},{"lat":20.9968305,"lon":-89.7094512,"tags":{"amenity":"school","name":"Primaria Carlos Carillo Vega"}},{"lat":21.0166636,"lon":-89.7053876,"tags":{"amenity":"school","name":"Escuela Primaria José C. Peniche Fajardo"}},{"lat":21.0025395,"lon":-89.7258167,"tags":{"name":"Dunosusa Caucel 7","shop":"general"}},{"lat":20.9881414,"lon":-89.7349598,"tags":{"amenity":"university","name":"Escuela Nacional de Estudios Superiores Unidad Mérida, UNAM"}},{"lat":20.9871671,"lon":-89.7341662,"tags":{"name":"Caseta de vigilancia","office":"security"}},{"lat":21.002469,"lon":-89.7258364,"tags":{"name":"Yucalava","shop":"laundry"}},{"lat":21.0024278,"lon":-89.7258547,"tags":{"name":"Mr Fruta","shop":"greengrocer"}},{"lat":21.0059732,"lon":-89.6878694,"tags":{"name":"Plaza Gran Santa Fe","shop":"mall"}},{"lat":21.0054292,"lon":-89.6883803,"tags":{"amenity":"cafe","name":"Starbucks"}},{"lat":20.9974965,"lon":-89.6749789,"tags":{"shop":"trade"}},{"lat":21.0108813,"lon":-89.6878429,"tags":{"shop":"chemist"}},{"lat":21.0053144,"lon":-89.6868528,"tags":{"name":"Parisina","shop":"fabric"}},{"lat":21.0051216,"lon":-89.686476,"tags":{"name":"Súper Akí","shop":"supermarket"}},{"lat":21.0064541,"lon":-89.6880886,"tags":{"office":"yes"}},{"lat":21.0062866,"lon":-89.6884284,"tags":{"name":"Telebodega","shop":"appliance"}},{"lat":21.0066383,"lon":-89.6890615,"tags":{"name":"Suburbia","shop":"clothes"}},{"lat":21.0006876,"lon":-89.6837427,"tags":{"amenity":"school","name":"Colegio Educrea Campus Poniente"}},{"lat":21.0055311,"lon":-89.6922885,"tags":{"amenity":"university","name":"Universidad Humanitas Campus Mérida"}},{"lat":20.9999231,"lon":-89.6815662,"tags":{"name":"Oxxo","shop":"convenience"}},{"lat":20.9996937,"lon":-89.6817871,"tags":{"name":"Quality autocenter","shop":"car_repair"}},{"lat":20.9980367,"lon":-89.676839,"tags":{"amenity":"pharmacy","name":"Farmacias del Ahorro"}},{"lat":21.0009592,"lon":-89.681097,"tags":{"name":"AutoZone","shop":"car_parts"}},{"lat":21.0065536,"lon":-89.6846826,"tags":{"name":"Oxxo","shop":"convenience"}},{"lat":20.9598547,"lon":-89.6781071,"tags":{"name":"Bodega Aurrera","shop":"supermarket"}},{"lat":20.9891633,"lon":-89.674974,"tags":{"shop":"convenience"}},{"lat":20.9730092,"lon":-89.690771,"tags":{"name":"Congreso del Estado de Yucatán","office":"government"}},{"lat":20.973629,"lon":-89.6915543,"tags":{"amenity":"hospital"}},{"lat":20.9732465,"lon":-89.6747965,"tags":{"amenity":"school"}},{"lat":20.9859012,"lon":-89.7321738,"tags":{"office":"security"}},{"lat":20.9860613,"lon":-89.7323409,"tags":{"office":"security"}},{"lat":20.9859738,"lon":-89.7322606,"tags":{"office":"security"}},{"lat":20.987017,"lon":-89.7190323,"tags":{"name":"Circle K","shop":"convenience"}},{"lat":20.987032,"lon":-89.7147063,"tags":{"name":"Oxxo","shop":"convenience"}},{"lat":20.9897499,"lon":-89.7254209,"tags":{"name":"Oxxo","shop":"convenience"}},{"lat":20.9696685,"lon":-89.6778941,"tags":{"amenity":"hospital"}},{"lat":20.9669735,"lon":-89.6853754,"tags":{"amenity":"school","name":"Escuela Secundaria Técnica No 74"}},{"lat":20.9677217,"lon":-89.6850452,"tags":{"amenity":"school","name":"Escuela Primaria Julia Ruiz Fuentes"}},{"lat":20.9678863,"lon":-89.685572,"tags":{"amenity":"kindergarten","name":"Jardin de Niños Dolores Otero Maldonado"}},{"lat":21.0110579,"lon":-89.7201017,"tags":{"shop":"fuel"}},{"lat":21.0108886,"lon":-89.7225236,"tags":{"name":"El mejor modelorama de Ciudad Caucel","shop":"brewing_supplies"}}];
+ contar();
+}
+function contar(){
+ const n={};negocios.forEach(x=>{const k=tipo(x.tags);if(k)n[k[0]]=(n[k[0]]||0)+1});
+ $("estado").textContent=`Competencia: ${n["Competencia"]||0} · Posibles aliados: ${n["Posible aliado"]||0} · Otros negocios: ${n["Otro negocio"]||0} (OpenStreetMap, 30/11/2026)`;
+}
+
+$("pdf").onclick=()=>{
+ if(!window.jspdf){alert("No se pudo cargar el generador de PDF. Revisa tu internet.");return}
+ const d=new window.jspdf.jsPDF(),z=Z[sel];
+ const lineas=["UbicaNegocio - Reporte (prototipo con datos de demostración)",
+  "Giro: "+$("giro").selectedOptions[0].text.replace(/^\S+\s/,""),
+  "Zona: "+z[0],"Habitantes (demo): "+z[1].toLocaleString("es-MX")];
+ lineas.push("Competidores (demo): "+comp(sel),"Índice = habitantes / (competidores + 1): "+indice(sel),"Semáforo (demo): "+EST[color(sel)]);
+ const b=limites(sel),dentro=negocios.filter(n=>n.lat>=b[0][0]&&n.lat<=b[1][0]&&n.lon>=b[0][1]&&n.lon<=b[1][1]);
+ ["Competencia","Posible aliado"].forEach(k=>{
+  const l=dentro.filter(n=>tipo(n.tags)?.[0]===k);
+  lineas.push("",negocios.length?`${k} en OpenStreetMap: ${l.length}`:`${k}: datos no cargados`);
+  l.slice(0,12).forEach(n=>lineas.push(" - "+(n.tags.name||"Sin nombre")));
+ });
+ let y=18;d.setFontSize(11);
+ lineas.forEach(t=>{if(y>280){d.addPage();y=18}d.text(t,14,y);y+=7});
+ d.save("reporte-ubicanegocio.pdf");
+};
+$("giro").onchange=()=>{pintar();contar()};
+$("zona").onchange=e=>{if(e.target.value!=="")sel=+e.target.value;pintar();if(mapa&&e.target.value!==""){const b=limites(sel);mapa.fitBounds(b)}};
+$("tg").onclick=()=>ver(false);$("tm").onclick=()=>ver(true);
+pintar();cargar();ver(true);
+</script>
+</body>
+</html>
